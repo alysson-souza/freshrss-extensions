@@ -1,0 +1,8 @@
+{
+	"name": "Extension Manager",
+	"author": "FreshRSS Community",
+	"description": "Install, update, and manage FreshRSS extensions from GitHub repositories, ZIP files, or the official registry",
+	"version": "1.0.0",
+	"entrypoint": "ExtensionManager",
+	"type": "system"
+}

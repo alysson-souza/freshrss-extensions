@@ -1,0 +1,119 @@
+/* Extension Manager Styles */
+
+/* Override .box inline-block to make sections stack vertically */
+.post.extmgr .box,
+.post.extmgr section.box {
+	display: block !important;
+	width: auto !important;
+	max-width: 100% !important;
+	margin-left: 0 !important;
+	margin-right: 0 !important;
+}
+
+/* Remove red border from required fields - override theme :invalid styling */
+.post.extmgr input:required,
+.post.extmgr input:invalid,
+.post.extmgr input[type="file"]:required,
+.post.extmgr input[type="file"]:invalid,
+.post.extmgr input[type="url"]:required,
+.post.extmgr input[type="url"]:invalid {
+	border-color: inherit !important;
+	box-shadow: none !important;
+	outline: none !important;
+}
+
+/* Only show validation styling after form submission attempt */
+.post.extmgr form:invalid input:invalid:not(:focus),
+.post.extmgr input:user-invalid {
+	border-color: var(--frss-border-color-error, #c00) !important;
+}
+
+.inline {
+	display: inline;
+}
+
+/* Table column widths */
+.post.extmgr .table-list {
+	table-layout: fixed;
+	width: 100%;
+}
+
+/* Name column */
+.post.extmgr .table-list th:nth-child(1),
+.post.extmgr .table-list td:nth-child(1) {
+	width: 18%;
+}
+
+/* Version column - centered */
+.post.extmgr .table-list th:nth-child(2),
+.post.extmgr .table-list td:nth-child(2) {
+	width: 70px;
+	text-align: center;
+}
+
+/* Author column */
+.post.extmgr .table-list th:nth-child(3),
+.post.extmgr .table-list td:nth-child(3) {
+	width: 15%;
+}
+
+/* Description column - takes remaining space */
+.post.extmgr .desc-column {
+	width: auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: help;
+}
+
+/* Manage column - tight fit for buttons */
+.post.extmgr .manage-column,
+.post.extmgr .table-list th:nth-child(5),
+.post.extmgr .table-list td:nth-child(5) {
+	width: 95px;
+	text-align: center;
+}
+
+/* All table cells with text truncation should show pointer for tooltip */
+.post.extmgr .table-list td {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Consistent button sizing */
+.post.extmgr .extmgr-btn {
+	min-width: 80px;
+	text-align: center;
+	display: inline-block;
+	box-sizing: border-box;
+}
+
+/* Installed button - same style as Install but different color */
+.post.extmgr .extmgr-btn-installed {
+	background-color: var(--frss-background-color, #555) !important;
+	color: var(--frss-color, #aaa) !important;
+	border-color: var(--frss-border-color, #666) !important;
+	cursor: default;
+}
+
+.table-list tr.installed {
+	background-color: rgba(0, 128, 0, 0.05);
+}
+
+.alert.alert-warn .btn {
+	margin-left: 1em;
+	vertical-align: middle;
+}
+
+/* Responsive table */
+@media (max-width: 840px) {
+	.post.extmgr .desc-column {
+		display: none;
+	}
+
+	.post.extmgr .table-list th:nth-child(3),
+	.post.extmgr .table-list td:nth-child(3) {
+		display: none;
+	}
+}

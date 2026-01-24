@@ -1,0 +1,210 @@
+<?php
+declare(strict_types=1);
+/** @var FreshRSS_View $this */
+
+$this->partial('aside_configure');
+?>
+<main class="post extmgr">
+	<h1><?= _t('ext.extension_manager.title') ?></h1>
+
+	<?php if (!empty($this->availableUpdates)): ?>
+	<div class="alert alert-warn">
+		<strong><?= _t('ext.extension_manager.updates_available', count($this->availableUpdates)) ?></strong>
+		<form method="post" action="<?= _url('extensionManager', 'updateAll') ?>" class="inline">
+			<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
+			<button type="submit" class="btn"><?= _t('ext.extension_manager.update_all') ?></button>
+		</form>
+	</div>
+	<?php endif; ?>
+
+	<section class="box">
+		<h2><?= _t('ext.extension_manager.install_github') ?></h2>
+		<form method="post" action="<?= _url('extensionManager', 'installGithub') ?>">
+			<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
+
+			<div class="form-group">
+				<label class="group-name" for="repo_url"><?= _t('ext.extension_manager.repo_url') ?></label>
+				<div class="group-controls">
+					<input type="url" id="repo_url" name="repo_url"
+						placeholder="https://github.com/user/repo"
+						class="extend" />
+				</div>
+			</div>
+
+			<div class="form-group">
+				<label class="group-name" for="path"><?= _t('ext.extension_manager.path') ?></label>
+				<div class="group-controls">
+					<input type="text" id="path" name="path" placeholder="." class="extend" />
+					<p class="help"><?= _t('ext.extension_manager.path_help') ?></p>
+				</div>
+			</div>
+
+			<div class="form-group">
+				<label class="group-name" for="ref"><?= _t('ext.extension_manager.branch') ?></label>
+				<div class="group-controls">
+					<input type="text" id="ref" name="ref" placeholder="main" />
+				</div>
+			</div>
+
+			<div class="form-group form-actions">
+				<div class="group-controls">
+					<button type="submit" class="btn btn-important"><?= _t('ext.extension_manager.install') ?></button>
+				</div>
+			</div>
+		</form>
+	</section>
+
+	<section class="box">
+		<h2><?= _t('ext.extension_manager.upload_zip') ?></h2>
+		<form method="post" action="<?= _url('extensionManager', 'upload') ?>" enctype="multipart/form-data">
+			<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
+
+			<div class="form-group">
+				<label class="group-name" for="extension_zip"><?= _t('ext.extension_manager.select_file') ?></label>
+				<div class="group-controls">
+					<input type="file" id="extension_zip" name="extension_zip" accept=".zip" />
+				</div>
+			</div>
+
+			<div class="form-group form-actions">
+				<div class="group-controls">
+					<button type="submit" class="btn btn-important"><?= _t('ext.extension_manager.upload') ?></button>
+				</div>
+			</div>
+		</form>
+	</section>
+
+	<section class="box">
+		<h2><?= _t('ext.extension_manager.browse_registry') ?></h2>
+
+		<?php if (empty($this->registryExtensions)): ?>
+			<p class="alert alert-warn"><?= _t('ext.extension_manager.no_extensions') ?></p>
+		<?php else: ?>
+		<div class="scrollbar-thin">
+			<table class="table-list">
+				<thead>
+					<tr>
+						<th><?= _t('admin.extensions.name') ?></th>
+						<th><?= _t('admin.extensions.version') ?></th>
+						<th><?= _t('admin.extensions.author') ?></th>
+						<th class="desc-column"><?= _t('admin.extensions.description') ?></th>
+						<th><?= _t('gen.action.manage') ?></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php
+				foreach ($this->registryExtensions as $ext):
+					$entrypoint = $ext['entrypoint'] ?? '';
+					$isInstalled = isset($this->installedExtensions[$entrypoint]) ||
+						isset($this->loadedExtensions[$entrypoint]);
+					$hasUpdate = isset($this->availableUpdates[$entrypoint]);
+				?>
+					<tr class="<?= $isInstalled ? 'installed' : '' ?>">
+						<td title="<?= htmlspecialchars($ext['name'] ?? $entrypoint) ?>">
+							<?php if (!empty($ext['url'])): ?>
+							<a href="<?= htmlspecialchars($ext['url']) ?>" target="_blank" rel="noopener">
+								<?= htmlspecialchars($ext['name'] ?? $entrypoint) ?>
+							</a>
+							<?php else: ?>
+							<?= htmlspecialchars($ext['name'] ?? $entrypoint) ?>
+							<?php endif; ?>
+						</td>
+						<td><?= htmlspecialchars($ext['version'] ?? '-') ?></td>
+						<td title="<?= htmlspecialchars($ext['author'] ?? '-') ?>"><?= htmlspecialchars($ext['author'] ?? '-') ?></td>
+						<td class="desc-column" title="<?= htmlspecialchars($ext['description'] ?? '') ?>"><?= htmlspecialchars($ext['description'] ?? '') ?></td>
+						<td class="manage-column">
+							<?php if ($isInstalled): ?>
+								<?php if ($hasUpdate): ?>
+								<form method="post" action="<?= _url('extensionManager', 'update') ?>" class="inline">
+									<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
+									<input type="hidden" name="entrypoint" value="<?= htmlspecialchars($entrypoint) ?>" />
+									<button type="submit" class="btn btn-attention extmgr-btn" title="<?= _t('ext.extension_manager.update_to', $this->availableUpdates[$entrypoint]['available'] ?? '') ?>">
+										<?= _t('ext.extension_manager.update') ?>
+									</button>
+								</form>
+								<?php else: ?>
+								<span class="btn extmgr-btn extmgr-btn-installed"><?= _t('ext.extension_manager.installed_label') ?></span>
+								<?php endif; ?>
+							<?php else: ?>
+							<form method="post" action="<?= _url('extensionManager', 'installRegistry') ?>" class="inline">
+								<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
+								<input type="hidden" name="entrypoint" value="<?= htmlspecialchars($entrypoint) ?>" />
+								<button type="submit" class="btn btn-important extmgr-btn">
+									<?= _t('ext.extension_manager.install') ?>
+								</button>
+							</form>
+							<?php endif; ?>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		</div>
+		<?php endif; ?>
+	</section>
+
+	<?php if (!empty($this->installedExtensions)): ?>
+	<section class="box">
+		<h2><?= _t('ext.extension_manager.managed_extensions') ?></h2>
+		<div class="scrollbar-thin">
+			<table class="table-list">
+				<thead>
+					<tr>
+						<th><?= _t('admin.extensions.name') ?></th>
+						<th><?= _t('admin.extensions.version') ?></th>
+						<th><?= _t('ext.extension_manager.source') ?></th>
+						<th><?= _t('ext.extension_manager.installed_at') ?></th>
+						<th><?= _t('gen.action.manage') ?></th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php foreach ($this->installedExtensions as $entrypoint => $record): ?>
+					<tr>
+						<td><?= htmlspecialchars($entrypoint) ?></td>
+						<td><?= htmlspecialchars($record['installed_version'] ?? '-') ?></td>
+						<td>
+							<?php if (($record['source_type'] ?? '') === 'github'): ?>
+								<a href="<?= htmlspecialchars($record['source_url'] ?? '') ?>" target="_blank" rel="noopener">
+									GitHub
+								</a>
+								<?php if (!empty($record['source_path']) && $record['source_path'] !== '.'): ?>
+									<small>(<?= htmlspecialchars($record['source_path']) ?>)</small>
+								<?php endif; ?>
+							<?php else: ?>
+								<?= htmlspecialchars(ucfirst($record['source_type'] ?? 'unknown')) ?>
+							<?php endif; ?>
+						</td>
+						<td>
+							<?php
+							$date = $record['installed_at'] ?? '';
+							if ($date) {
+								$timestamp = strtotime($date);
+								echo $timestamp ? date('Y-m-d H:i', $timestamp) : '-';
+							} else {
+								echo '-';
+							}
+							?>
+						</td>
+						<td>
+							<?php if (isset($this->availableUpdates[$entrypoint])): ?>
+							<form method="post" action="<?= _url('extensionManager', 'update') ?>" class="inline">
+								<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
+								<input type="hidden" name="entrypoint" value="<?= htmlspecialchars($entrypoint) ?>" />
+								<button type="submit" class="btn btn-attention">
+									<?= _t('ext.extension_manager.update') ?>
+								</button>
+							</form>
+							<?php elseif (($record['source_type'] ?? '') === 'github'): ?>
+							<span class="btn disabled"><?= _t('ext.extension_manager.up_to_date') ?></span>
+							<?php else: ?>
+							<span class="btn disabled"><?= _t('ext.extension_manager.manual') ?></span>
+							<?php endif; ?>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		</div>
+	</section>
+	<?php endif; ?>
+</main>

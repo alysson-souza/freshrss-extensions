@@ -1,0 +1,14 @@
+{
+	"extensions": [
+		{
+			"name": "Extension Manager",
+			"author": "alysson-souza",
+			"description": "Install, update, and manage FreshRSS extensions from GitHub repositories, ZIP files, or the official registry",
+			"version": "1.0.0",
+			"entrypoint": "ExtensionManager",
+			"type": "system",
+			"url": "https://github.com/alysson-souza/freshrss-extensions",
+			"directory": "xExtension-ExtensionManager"
+		}
+	]
+}
