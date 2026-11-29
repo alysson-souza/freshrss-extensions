@@ -17,11 +17,12 @@ class ExtensionManager_UpdateChecker {
 	/**
 	 * Check all installed extensions for updates.
 	 *
+	 * @param array<string, array<string, mixed>>|null $registry
 	 * @return array<string, array{has_update: bool, current: string, available: string, source: string}>
 	 */
-	public function checkAll(): array {
+	public function checkAll(?array $registry = null): array {
 		$installed = $this->tracker->getAll();
-		$registry = $this->registryFetcher->fetchAll();
+		$registry ??= $this->registryFetcher->fetchAll();
 		$updates = [];
 
 		foreach ($installed as $entrypoint => $record) {
@@ -119,27 +120,7 @@ class ExtensionManager_UpdateChecker {
 				$pathPrefix
 			);
 
-			$context = stream_context_create([
-				'http' => [
-					'method' => 'GET',
-					'header' => [
-						'User-Agent: FreshRSS-ExtensionManager/1.0',
-						'Accept: application/json',
-					],
-					'timeout' => 5,
-				],
-				'ssl' => [
-					'verify_peer' => true,
-					'verify_peer_name' => true,
-				],
-			]);
-
-			$content = @file_get_contents($metadataUrl, false, $context);
-			if ($content === false) {
-				return null;
-			}
-
-			$metadata = json_decode($content, true);
+			$metadata = ExtensionManager_HttpClient::getJson($metadataUrl);
 			$version = $metadata['version'] ?? null;
 			return $version !== null ? (string)$version : null;
 		} catch (Exception $e) {
@@ -178,23 +159,7 @@ class ExtensionManager_UpdateChecker {
 				$ref
 			);
 
-			$context = stream_context_create([
-				'http' => [
-					'method' => 'GET',
-					'header' => [
-						'User-Agent: FreshRSS-ExtensionManager/1.0',
-						'Accept: application/vnd.github.v3+json',
-					],
-					'timeout' => 5,
-				],
-			]);
-
-			$content = @file_get_contents($apiUrl, false, $context);
-			if ($content === false) {
-				return null;
-			}
-
-			$data = json_decode($content, true);
+			$data = ExtensionManager_HttpClient::getJson($apiUrl);
 			return $data['sha'] ?? null;
 		} catch (Exception $e) {
 			Minz_Log::warning('Extension Manager: Failed to get commit SHA - ' . $e->getMessage());

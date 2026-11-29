@@ -109,23 +109,7 @@ class ExtensionManager_GitHubInstaller {
 	private function getDefaultBranch(array $parsed): ?string {
 		$apiUrl = sprintf('https://api.github.com/repos/%s/%s', $parsed['owner'], $parsed['repo']);
 
-		$context = stream_context_create([
-			'http' => [
-				'method' => 'GET',
-				'header' => [
-					'User-Agent: FreshRSS-ExtensionManager/1.0',
-					'Accept: application/vnd.github.v3+json',
-				],
-				'timeout' => 5,
-			],
-		]);
-
-		$content = @file_get_contents($apiUrl, false, $context);
-		if ($content === false) {
-			return null;
-		}
-
-		$data = json_decode($content, true);
+		$data = ExtensionManager_HttpClient::getJson($apiUrl);
 		return $data['default_branch'] ?? null;
 	}
 
@@ -407,23 +391,7 @@ class ExtensionManager_GitHubInstaller {
 				$ref
 			);
 
-			$context = stream_context_create([
-				'http' => [
-					'method' => 'GET',
-					'header' => [
-						'User-Agent: FreshRSS-ExtensionManager/1.0',
-						'Accept: application/vnd.github.v3+json',
-					],
-					'timeout' => 5,
-				],
-			]);
-
-			$content = @file_get_contents($apiUrl, false, $context);
-			if ($content === false) {
-				return null;
-			}
-
-			$data = json_decode($content, true);
+			$data = ExtensionManager_HttpClient::getJson($apiUrl);
 			return $data['sha'] ?? null;
 		} catch (Exception $e) {
 			return null;

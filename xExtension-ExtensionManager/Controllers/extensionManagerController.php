@@ -36,10 +36,19 @@ class FreshExtension_extensionManager_Controller extends FreshRSS_ActionControll
 	public function indexAction(): void {
 		FreshRSS_View::prependTitle(_t('ext.extension_manager.title') . ' · ');
 
-		$this->view->registryExtensions = $this->registryFetcher->fetchAll();
-		$this->view->installedExtensions = ExtensionManager_InstallationTracker::getInstance()->getAll();
-		$this->view->availableUpdates = $this->updateChecker->checkAll();
-		$this->view->loadedExtensions = Minz_ExtensionManager::listExtensions();
+		$registry = $this->registryFetcher->fetchAll();
+		$this->view->registryExtensions = $registry;
+		$installed = ExtensionManager_InstallationTracker::getInstance()->getAll();
+		foreach (Minz_ExtensionManager::listExtensions() as $extension) {
+			if (str_starts_with($extension->getPath(), THIRDPARTY_EXTENSIONS_PATH . '/')) {
+				$installed[$extension->getEntrypoint()] ??= [
+					'installed_version' => $extension->getVersion(),
+					'source_type' => 'manual',
+				];
+			}
+		}
+		$this->view->installedExtensions = $installed;
+		$this->view->availableUpdates = $this->updateChecker->checkAll($registry);
 	}
 
 	/**

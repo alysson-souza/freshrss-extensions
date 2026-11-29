@@ -95,8 +95,7 @@ $this->partial('aside_configure');
 				<?php
 				foreach ($this->registryExtensions as $ext):
 					$entrypoint = $ext['entrypoint'] ?? '';
-					$isInstalled = isset($this->installedExtensions[$entrypoint]) ||
-						isset($this->loadedExtensions[$entrypoint]);
+					$isInstalled = isset($this->installedExtensions[$entrypoint]);
 					$hasUpdate = isset($this->availableUpdates[$entrypoint]);
 				?>
 					<tr class="<?= $isInstalled ? 'installed' : '' ?>">
@@ -109,7 +108,7 @@ $this->partial('aside_configure');
 							<?= htmlspecialchars($ext['name'] ?? $entrypoint) ?>
 							<?php endif; ?>
 						</td>
-						<td><?= htmlspecialchars($ext['version'] ?? '-') ?></td>
+						<td><?= htmlspecialchars((string) ($ext['version'] ?? '-')) ?></td>
 						<td title="<?= htmlspecialchars($ext['author'] ?? '-') ?>"><?= htmlspecialchars($ext['author'] ?? '-') ?></td>
 						<td class="desc-column" title="<?= htmlspecialchars($ext['description'] ?? '') ?>"><?= htmlspecialchars($ext['description'] ?? '') ?></td>
 						<td class="manage-column">
@@ -145,7 +144,7 @@ $this->partial('aside_configure');
 
 	<?php if (!empty($this->installedExtensions)): ?>
 	<section class="box">
-		<h2><?= _t('ext.extension_manager.managed_extensions') ?></h2>
+		<h2><?= _t('ext.extension_manager.installed_extensions') ?></h2>
 		<div class="scrollbar-thin">
 			<table class="table-list">
 				<thead>
@@ -161,7 +160,7 @@ $this->partial('aside_configure');
 				<?php foreach ($this->installedExtensions as $entrypoint => $record): ?>
 					<tr>
 						<td><?= htmlspecialchars($entrypoint) ?></td>
-						<td><?= htmlspecialchars($record['installed_version'] ?? '-') ?></td>
+						<td><?= htmlspecialchars((string) ($record['installed_version'] ?? '-')) ?></td>
 						<td>
 							<?php if (($record['source_type'] ?? '') === 'github'): ?>
 								<a href="<?= htmlspecialchars($record['source_url'] ?? '') ?>" target="_blank" rel="noopener">

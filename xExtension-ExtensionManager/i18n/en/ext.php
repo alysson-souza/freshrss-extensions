@@ -28,7 +28,7 @@ return [
 		'no_extensions' => 'No extensions available in registry',
 
 		// Managed extensions
-		'managed_extensions' => 'Managed Extensions',
+		'installed_extensions' => 'Installed Extensions',
 		'source' => 'Source',
 		'installed_at' => 'Installed',
 		'installed_label' => 'Installed',

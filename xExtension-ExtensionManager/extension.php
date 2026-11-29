@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/Services/HttpClient.php';
+
 final class ExtensionManagerExtension extends Minz_Extension {
 
 	public const DATA_PATH = DATA_PATH . '/extension_manager';
@@ -97,23 +99,7 @@ final class ExtensionManagerExtension extends Minz_Extension {
 	private function fetchLatestCommitSha(): ?string {
 		try {
 			$apiUrl = 'https://api.github.com/repos/alysson-souza/freshrss-extensions/commits/main';
-			$context = stream_context_create([
-				'http' => [
-					'method' => 'GET',
-					'header' => [
-						'User-Agent: FreshRSS-ExtensionManager/1.0',
-						'Accept: application/vnd.github.v3+json',
-					],
-					'timeout' => 10,
-				],
-			]);
-
-			$content = @file_get_contents($apiUrl, false, $context);
-			if ($content === false) {
-				return null;
-			}
-
-			$data = json_decode($content, true);
+			$data = ExtensionManager_HttpClient::getJson($apiUrl, 10);
 			return $data['sha'] ?? null;
 		} catch (Exception $e) {
 			return null;

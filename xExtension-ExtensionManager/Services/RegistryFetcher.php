@@ -15,24 +15,11 @@ class ExtensionManager_RegistryFetcher {
 	public function fetchAll(): array {
 		$extensions = [];
 
-		$official = $this->fetchRegistry(self::OFFICIAL_REGISTRY);
-		foreach ($official as $ext) {
-			if (isset($ext['entrypoint'])) {
-				$extensions[$ext['entrypoint']] = $ext;
-			}
-		}
-
-		$customRegistries = $this->getCustomRegistries();
-		foreach ($customRegistries as $registryUrl) {
-			try {
-				$custom = $this->fetchRegistry($registryUrl);
-				foreach ($custom as $ext) {
-					if (isset($ext['entrypoint']) && !isset($extensions[$ext['entrypoint']])) {
-						$extensions[$ext['entrypoint']] = $ext;
-					}
+		foreach ([self::OFFICIAL_REGISTRY, ...$this->getCustomRegistries()] as $registryUrl) {
+			foreach ($this->fetchRegistry($registryUrl) as $ext) {
+				if (isset($ext['entrypoint']) && !isset($extensions[$ext['entrypoint']])) {
+					$extensions[$ext['entrypoint']] = $ext;
 				}
-			} catch (Exception $e) {
-				Minz_Log::warning('Extension Manager: Failed to fetch registry: ' . $registryUrl . ' - ' . $e->getMessage());
 			}
 		}
 
@@ -55,49 +42,18 @@ class ExtensionManager_RegistryFetcher {
 	private function fetchRegistry(string $url): array {
 		$cacheFile = ExtensionManagerExtension::CACHE_PATH . '/registry_' . md5($url) . '.json';
 
-		if (file_exists($cacheFile) && (time() - filemtime($cacheFile)) < self::CACHE_DURATION) {
-			$cached = file_get_contents($cacheFile);
-			if ($cached !== false) {
-				$data = json_decode($cached, true);
-				if (is_array($data)) {
-					return $data;
-				}
-			}
+		$cached = @file_get_contents($cacheFile);
+		$cachedExtensions = $cached === false ? null : json_decode($cached, true);
+		if (is_array($cachedExtensions) && (time() - (int) @filemtime($cacheFile)) < self::CACHE_DURATION) {
+			return $cachedExtensions;
 		}
 
-		$context = stream_context_create([
-			'http' => [
-				'method' => 'GET',
-				'header' => [
-					'User-Agent: FreshRSS-ExtensionManager/1.0',
-					'Accept: application/json',
-				],
-				'timeout' => 10,
-			],
-			'ssl' => [
-				'verify_peer' => true,
-				'verify_peer_name' => true,
-			],
-		]);
-
-		$content = @file_get_contents($url, false, $context);
-		if ($content === false) {
-			throw new RuntimeException('Failed to fetch registry');
-		}
-
-		$json = json_decode($content, true);
-		if (!is_array($json)) {
-			throw new RuntimeException('Invalid registry format');
-		}
-
-		$extensions = [];
-		$extensionList = $json['extensions'] ?? $json;
-		if (is_array($extensionList)) {
-			foreach ($extensionList as $ext) {
-				if (is_array($ext) && !empty($ext['entrypoint'])) {
-					$extensions[] = $ext;
-				}
-			}
+		try {
+			$extensions = $this->downloadRegistry($url);
+		} catch (RuntimeException $e) {
+			$source = parse_url($url, PHP_URL_HOST) ?: 'configured registry';
+			Minz_Log::warning('Extension Manager: ' . $e->getMessage() . ': ' . $source);
+			return is_array($cachedExtensions) ? $cachedExtensions : [];
 		}
 
 		$cacheDir = dirname($cacheFile);
@@ -105,6 +61,29 @@ class ExtensionManager_RegistryFetcher {
 			mkdir($cacheDir, 0755, true);
 		}
 		file_put_contents($cacheFile, json_encode($extensions, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+		return $extensions;
+	}
+
+	/**
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function downloadRegistry(string $url): array {
+		$json = ExtensionManager_HttpClient::getJson($url, 10);
+		if ($json === null) {
+			throw new RuntimeException('Failed to fetch registry');
+		}
+		$extensionList = $json['extensions'] ?? $json;
+		if (!is_array($extensionList)) {
+			throw new RuntimeException('Invalid registry format');
+		}
+
+		$extensions = [];
+		foreach ($extensionList as $ext) {
+			if (is_array($ext) && !empty($ext['entrypoint'])) {
+				$extensions[] = $ext;
+			}
+		}
 
 		return $extensions;
 	}
