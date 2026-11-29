@@ -83,7 +83,7 @@ final class ExtensionManagerExtension extends Minz_Extension {
 				'source_url' => self::SELF_REPO_URL,
 				'source_path' => self::SELF_REPO_PATH,
 				'source_ref' => 'main',
-				'installed_version' => $metadata['version'] ?? '1.0.0',
+				'installed_version' => $metadata['version'] ?? '1.0.1',
 				'last_commit_sha' => $commitSha,
 				'installed_at' => date('c'),
 				'directory' => 'xExtension-ExtensionManager',

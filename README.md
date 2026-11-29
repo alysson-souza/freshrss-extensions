@@ -6,7 +6,7 @@ Custom extensions for [FreshRSS](https://freshrss.org/), a free, self-hostable R
 
 | Extension                                         | Description                                                                              | Version |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------- |
-| [Extension Manager](xExtension-ExtensionManager/) | Install, update, and manage extensions from GitHub, ZIP files, or the official registry  | 1.0.0   |
+| [Extension Manager](xExtension-ExtensionManager/) | Install, update, and manage extensions from GitHub, ZIP files, or the official registry  | 1.0.1   |
 
 ## Installation
 
