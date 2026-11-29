@@ -7,28 +7,70 @@ $this->partial('aside_configure');
 <main class="post extmgr">
 	<h1><?= _t('ext.extension_manager.title') ?></h1>
 
+	<?php if (!empty($this->recoveryError)): ?>
+		<p class="alert alert-warn"><?= htmlspecialchars($this->recoveryError) ?></p>
+	<?php endif; ?>
+
 	<?php if (!empty($this->pending)): ?>
-	<section class="box">
-		<h2><?= _t('ext.extension_manager.review_package') ?></h2>
-		<ul>
+	<section class="extmgr-review" aria-labelledby="extmgr-review-title">
+		<div class="extmgr-review-content">
+			<h2 id="extmgr-review-title"><?= _t(count($this->pending['packages']) === 1
+				? 'ext.extension_manager.review_package' : 'ext.extension_manager.review_packages') ?></h2>
 			<?php foreach ($this->pending['packages'] as $package): ?>
-			<li>
-				<strong><?= htmlspecialchars($package['entrypoint']) ?></strong>
-				<?= htmlspecialchars($package['available']) ?>
-				<br />
-				<?= htmlspecialchars($package['source']['url']) ?>
-				<code><?= htmlspecialchars($package['source']['sha']) ?></code>
-			</li>
+			<article class="extmgr-package">
+				<header class="extmgr-package-header">
+					<h3><?= htmlspecialchars($package['entrypoint']) ?></h3>
+					<span>
+						<?= _t('admin.extensions.version') ?>
+						<?php if (isset($package['current'])): ?>
+							<?= htmlspecialchars($package['current']) ?> →
+						<?php endif; ?>
+						<?= htmlspecialchars($package['available']) ?>
+					</span>
+				</header>
+				<dl class="extmgr-package-details">
+					<div>
+						<dt><?= _t('ext.extension_manager.repository') ?></dt>
+						<dd>
+							<?php if (ExtensionManager_HttpClient::isHttpsUrl($package['source']['url'])): ?>
+								<a href="<?= htmlspecialchars($package['source']['url']) ?>" target="_blank" rel="noopener noreferrer"><?= htmlspecialchars($package['source']['url']) ?></a>
+							<?php else: ?>
+								<?= htmlspecialchars($package['source']['url']) ?>
+							<?php endif; ?>
+						</dd>
+					</div>
+					<div>
+						<dt><?= _t('ext.extension_manager.commit') ?></dt>
+						<dd><code><?= htmlspecialchars($package['source']['sha']) ?></code></dd>
+					</div>
+					<div>
+						<dt><?= _t('ext.extension_manager.path') ?></dt>
+						<dd><code><?= htmlspecialchars($package['source']['path']) ?></code></dd>
+					</div>
+				</dl>
+			</article>
 			<?php endforeach; ?>
-		</ul>
-		<form method="post" action="<?= _url('extensionManager', 'approve') ?>">
+		</div>
+		<form class="extmgr-review-footer" method="post" action="<?= _url('extensionManager', 'approve') ?>">
 			<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
 			<input type="hidden" name="approval" value="<?= htmlspecialchars($this->pending['token']) ?>" />
-			<label><input type="checkbox" name="trust_source" value="1" required /> <?= _t('ext.extension_manager.trust_source') ?></label>
-			<button type="submit" class="btn btn-important"><?= _t('ext.extension_manager.approve_package') ?></button>
+			<label class="extmgr-review-trust">
+				<input type="checkbox" name="trust_source" value="1" required />
+				<span><?= _t('ext.extension_manager.trust_source') ?></span>
+			</label>
+			<div class="extmgr-review-actions">
+				<button type="submit" form="extmgr-cancel-review" class="btn"><?= _t('gen.action.cancel') ?></button>
+				<button type="submit" class="btn btn-important"><?= _t(count($this->pending['packages']) === 1
+					? 'ext.extension_manager.approve_package' : 'ext.extension_manager.approve_packages') ?></button>
+			</div>
+		</form>
+		<form id="extmgr-cancel-review" method="post" action="<?= _url('extensionManager', 'cancelApproval') ?>">
+			<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
+			<input type="hidden" name="approval" value="<?= htmlspecialchars($this->pending['token']) ?>" />
 		</form>
 	</section>
-	<?php endif; ?>
+</main>
+	<?php return; endif; ?>
 
 	<p><a class="btn" href="<?= _url('extensionManager', 'index', 'check_updates', '1') ?>"><?= _t('ext.extension_manager.check_updates') ?></a></p>
 
@@ -229,10 +271,14 @@ $this->partial('aside_configure');
 									<?= _t('ext.extension_manager.update') ?>
 								</button>
 							</form>
-							<?php elseif (($record['source_type'] ?? '') === 'github'): ?>
-							<span class="btn disabled"><?= _t('ext.extension_manager.up_to_date') ?></span>
+							<?php elseif (in_array($record['source_type'] ?? '', ['github', 'gitlab', 'generic'], true)): ?>
+							<span><?= _t(match ($this->updateStatuses[$entrypoint] ?? null) {
+								'current' => 'ext.extension_manager.no_update_found',
+								'failed' => 'ext.extension_manager.update_check_failed',
+								default => 'ext.extension_manager.not_checked',
+							}) ?></span>
 							<?php else: ?>
-							<span class="btn disabled"><?= _t('ext.extension_manager.manual') ?></span>
+							<span><?= _t('ext.extension_manager.manual') ?></span>
 							<?php endif; ?>
 						</td>
 					</tr>

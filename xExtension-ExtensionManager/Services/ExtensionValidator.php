@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 final class ExtensionManager_ExtensionValidator {
+	public const MAX_METADATA_BYTES = 65536;
 	private const MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
 	private const MAX_FILES = 500;
 	private const MAX_COMPRESSION_RATIO = 100;

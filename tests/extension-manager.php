@@ -115,6 +115,27 @@ try {
 	$tracker = ExtensionManager_InstallationTracker::getInstance();
 	$previous = $tracker->getAll()['Sample'];
 	rejects(fn () => $zip->install($baseline, $digest), 'an untracked install overwrote a working extension');
+	$alias = THIRDPARTY_EXTENSIONS_PATH . '/installed-under-another-name';
+	check(rename($target, $alias), 'rename fixture extension');
+	rejects(fn () => $zip->install($baseline, $digest), 'duplicate identity in a noncanonical directory was accepted');
+	check(rename($alias, $target), 'restore fixture extension folder');
+	$unverifiable = THIRDPARTY_EXTENSIONS_PATH . '/oversized-manifest';
+	mkdir($unverifiable);
+	file_put_contents($unverifiable . '/metadata.json', json_encode([
+		'name' => 'Oversized', 'entrypoint' => 'Oversized', 'description' => str_repeat('x', 65536),
+	], JSON_THROW_ON_ERROR));
+	[$oversized, $oversizedDigest] = archive('Oversized', '1.0.0');
+	rejects(fn () => $zip->install($oversized, $oversizedDigest), 'unverifiable installed identity was ignored');
+	removeFixture($unverifiable);
+
+	$trackingFile = ExtensionManagerExtension::INSTALLED_FILE;
+	$trackingContents = file_get_contents($trackingFile);
+	file_put_contents($trackingFile, '{invalid');
+	[$other, $otherDigest] = archive('Unrelated', '1.0.0');
+	rejects(fn () => $zip->install($other, $otherDigest), 'unreadable tracker allowed activation');
+	check(!file_exists(THIRDPARTY_EXTENSIONS_PATH . '/xExtension-Unrelated'), 'failed activation exposed a fresh extension');
+	check(!file_exists(ExtensionManagerExtension::DATA_PATH . '/activation.json'), 'tracker failure wrote an activation journal');
+	file_put_contents($trackingFile, $trackingContents);
 	[$invalid, $badDigest] = archive('Sample', '2.0.0', '<?php function incomplete(');
 	rejects(fn () => $zip->install($invalid, $badDigest, '.', $origin, 'Sample', $previous), 'invalid PHP accepted');
 	check(str_contains(file_get_contents($target . '/metadata.json'), '1.0.0'), 'failed update changed live files');
@@ -148,7 +169,14 @@ try {
 	$git = new ExtensionManager_GitHubInstaller();
 	check($git->prepare($repo, '.', '')['ref'] === 'release', 'repository default branch was ignored');
 	check($git->prepare($repo, '.', 'v2.0.0')['sha'] === $nextSha, 'release tag did not resolve');
-	$update = (new ExtensionManager_UpdateChecker())->checkAll($inventory)['Sample'];
+	$checker = new ExtensionManager_UpdateChecker();
+	$checked = $checker->checkAll($inventory);
+	$update = $checked['updates']['Sample'];
+	$metadataUrl = 'https://raw.githubusercontent.com/example/extension/' . $nextSha . '/metadata.json';
+	$metadata = FreshRSS_http_Util::$responses[$metadataUrl];
+	unset(FreshRSS_http_Util::$responses[$metadataUrl]);
+	check($checker->checkAll($inventory)['statuses']['Sample'] === 'failed', 'unavailable metadata was treated as no update');
+	FreshRSS_http_Util::$responses[$metadataUrl] = $metadata;
 	check($update['available'] === '2.0.0' && $update['source']['sha'] === $nextSha, 'wrong candidate selected');
 	FreshRSS_http_Util::$responses[$api . '/commits/release'] = json_encode(['sha' => $followingSha], JSON_THROW_ON_ERROR);
 
@@ -156,6 +184,35 @@ try {
 	check($result['version'] === '2.0.0', 'changed branch tip replaced the approved archive');
 	check($tracker->getAll()['Sample']['last_commit_sha'] === $nextSha, 'wrong commit saved');
 	rejects(fn () => $git->install($update['source'], 'Sample', $update['previous'], $update['available']), 'stale approval accepted');
+	// Model process interruption by stopping after different completed filesystem operations.
+	$journalPath = ExtensionManagerExtension::DATA_PATH . '/activation.json';
+	foreach (['backup-moved', 'replacement-moved', 'tracker-committed'] as $state) {
+		$id = '.extension-manager-' . bin2hex(random_bytes(12));
+		$stage = THIRDPARTY_EXTENSIONS_PATH . '/' . $id;
+		mkdir($stage . '/new', 0700, true);
+		file_put_contents($stage . '/new/metadata.json', '{"name":"Sample","entrypoint":"Sample","version":"3.0.0"}');
+		file_put_contents($stage . '/new/extension.php', '<?php class SampleExtension extends Minz_Extension {}');
+		$oldInode = fileinode($target);
+		$newInode = fileinode($stage . '/new');
+		file_put_contents($journalPath, json_encode([
+			'entrypoint' => 'Sample', 'stage' => $id, 'stage_inode' => fileinode($stage),
+			'old_inode' => $oldInode, 'new_inode' => $newInode,
+		], JSON_THROW_ON_ERROR));
+		check(rename($target, $stage . '/old'), 'move old extension into backup');
+		if ($state !== 'backup-moved') {
+			check(rename($stage . '/new', $target), 'expose candidate for recovery fixture');
+		}
+		if ($state === 'tracker-committed') {
+			$tracker->record(array_replace($tracker->getAll()['Sample'], [
+				'activation_id' => $id, 'installed_version' => '3.0.0',
+			]));
+		}
+		check($zip->recoverInterruptedInstall(), 'interrupted install was not detected');
+		clearstatcache();
+		check(fileinode($target) === ($state === 'tracker-committed' ? $newInode : $oldInode), 'recovery chose the wrong directory');
+		check(!file_exists($stage) && !file_exists($journalPath), 'recovery left the transaction behind');
+		check(!$zip->recoverInterruptedInstall(), 'recovery was not idempotent');
+	}
 	Minz_ExtensionManager::$installed = [];
 	check($tracker->inventory() === [], 'removed extension remained in inventory');
 

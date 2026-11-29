@@ -40,7 +40,7 @@ In Administration → Extensions → Extension Manager → Configure, enter cust
 
 FreshRSS executes installed PHP with the web application's permissions, including when discovering an extension. Review the resolved commit and confirm trust before installing. For uploaded ZIPs, enter the publisher's SHA-256 checksum and confirm trust before upload. Use the deploy helper or another trusted manual process for updates to untracked extensions.
 
-The manager uses FreshRSS's outbound network policy, caps downloads, and stages archive contents before replacing a tracked installation.
+The manager uses FreshRSS's outbound network policy, caps downloads, and stages archive contents before replacing a tracked installation. Opening the Extension Manager recovers an interrupted activation. Deploy the Extension Manager itself through the external deploy helper so it remains available to recover other extensions.
 
 ## Requirements
 
@@ -51,3 +51,11 @@ The manager uses FreshRSS's outbound network policy, caps downloads, and stages 
 ## License
 
 GNU AGPL 3
+
+## Recover an interrupted installation from the command line
+
+If a replacement fails during FreshRSS startup and the Extension Manager cannot open, run this from the FreshRSS directory as the account that runs FreshRSS. It recovers from the saved journal without loading installed extensions.
+
+```sh
+php extensions/xExtension-ExtensionManager/cli/recover-install.php
+```

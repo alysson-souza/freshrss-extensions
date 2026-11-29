@@ -10,24 +10,6 @@
 	margin-right: 0 !important;
 }
 
-/* Remove red border from required fields - override theme :invalid styling */
-.post.extmgr input:required,
-.post.extmgr input:invalid,
-.post.extmgr input[type="file"]:required,
-.post.extmgr input[type="file"]:invalid,
-.post.extmgr input[type="url"]:required,
-.post.extmgr input[type="url"]:invalid {
-	border-color: inherit !important;
-	box-shadow: none !important;
-	outline: none !important;
-}
-
-/* Only show validation styling after form submission attempt */
-.post.extmgr form:invalid input:invalid:not(:focus),
-.post.extmgr input:user-invalid {
-	border-color: var(--frss-border-color-error, #c00) !important;
-}
-
 .inline {
 	display: inline;
 }
@@ -66,11 +48,9 @@
 	cursor: help;
 }
 
-/* Manage column - tight fit for buttons */
-.post.extmgr .manage-column,
-.post.extmgr .table-list th:nth-child(5),
-.post.extmgr .table-list td:nth-child(5) {
-	width: 95px;
+/* Leave room for action labels in both extension tables. */
+.post.extmgr .table-list th:last-child {
+	width: 9rem;
 	text-align: center;
 }
 
@@ -79,6 +59,19 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.post.extmgr .table-list td:last-child {
+	text-align: center;
+	white-space: normal;
+}
+
+.post.extmgr .table-list td:last-child .btn {
+	box-sizing: border-box;
+	min-width: 0;
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 
 /* Consistent button sizing */
@@ -108,6 +101,10 @@
 
 /* Responsive table */
 @media (max-width: 840px) {
+	.post.extmgr .table-list th:last-child {
+		width: 7.5rem;
+	}
+
 	.post.extmgr .desc-column {
 		display: none;
 	}
@@ -115,5 +112,98 @@
 	.post.extmgr .table-list th:nth-child(3),
 	.post.extmgr .table-list td:nth-child(3) {
 		display: none;
+	}
+}
+
+/* Review is a separate step. Keep the package details and approval together. */
+.post.extmgr .extmgr-review {
+	box-sizing: border-box;
+	max-width: 54rem;
+	overflow-wrap: anywhere;
+	border: 1px solid var(--frss-border-color, #aaa);
+	border-radius: .5rem;
+}
+
+.extmgr-review-content,
+.extmgr-review-footer {
+	padding: 1.25rem clamp(.85rem, 3vw, 2rem);
+}
+
+.extmgr-review-content h2 {
+	margin: 0 0 1.25rem;
+}
+
+.extmgr-package + .extmgr-package {
+	margin-top: 1.25rem;
+}
+
+.extmgr-package-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: .25rem 1rem;
+	margin-bottom: .6rem;
+}
+
+.extmgr-package-header h3 {
+	margin: 0;
+}
+
+.extmgr-package-details {
+	margin: 0;
+}
+
+.extmgr-package-details > div {
+	display: grid;
+	grid-template-columns: 10rem minmax(0, 1fr);
+	gap: .25rem .75rem;
+	padding: .6rem 0;
+	border-top: 1px solid var(--frss-border-color, #aaa);
+}
+
+.extmgr-package-details dt {
+	font-weight: 600;
+}
+
+.extmgr-package-details dd {
+	margin: 0;
+}
+
+.extmgr-package-details code {
+	font-size: .9em;
+	white-space: normal;
+}
+
+.extmgr-review-footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 1rem;
+	margin: 0;
+	border-top: 1px solid var(--frss-border-color, #aaa);
+	background: var(--frss-background-color-middle, transparent);
+}
+
+.extmgr-review-trust {
+	display: flex;
+	flex: 1 1 18rem;
+	align-items: baseline;
+	gap: .6rem;
+}
+
+.extmgr-review-trust input {
+	flex-shrink: 0;
+}
+
+.extmgr-review-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .5rem;
+	margin-inline-start: auto;
+}
+
+@media (max-width: 640px) {
+	.extmgr-package-details > div {
+		grid-template-columns: minmax(0, 1fr);
 	}
 }

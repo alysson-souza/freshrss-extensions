@@ -33,6 +33,22 @@ class FreshExtension_extensionManager_Controller extends FreshRSS_ActionControll
 
 	public function indexAction(): void {
 		FreshRSS_View::prependTitle(_t('ext.extension_manager.title') . ' · ');
+		$this->view->recoveryError = '';
+		try {
+			if ((new ExtensionManager_ZipInstaller())->recoverInterruptedInstall()) {
+				// FreshRSS scans installed extensions before the action runs.
+				Minz_Request::forward($this->index(), true);
+				return;
+			}
+		} catch (RuntimeException $e) {
+			Minz_Log::warning('Extension Manager recovery: ' . $e->getMessage());
+			$this->view->recoveryError = _t('ext.extension_manager.recovery_failed');
+		}
+		$pending = $this->snapshot(self::PENDING);
+		$this->view->pending = ($pending['expires'] ?? 0) >= time() ? $pending : [];
+		if ($this->view->pending !== []) {
+			return;
+		}
 		$installed = $this->tracker->inventory();
 		$checked = $this->checked();
 		if (Minz_Request::paramBoolean('check_updates')) {
@@ -41,9 +57,7 @@ class FreshExtension_extensionManager_Controller extends FreshRSS_ActionControll
 		$this->view->registryExtensions = $this->registryFetcher->fetchAll();
 		$this->view->installedExtensions = $installed;
 		$this->view->availableUpdates = $checked['updates'] ?? [];
-		$this->view->updatesChecked = $checked !== [];
-		$pending = $this->snapshot(self::PENDING);
-		$this->view->pending = ($pending['expires'] ?? 0) >= time() ? $pending : [];
+		$this->view->updateStatuses = $checked['statuses'] ?? [];
 	}
 
 	public function installGithubAction(): void {
@@ -149,18 +163,23 @@ class FreshExtension_extensionManager_Controller extends FreshRSS_ActionControll
 		$this->requestApproval(array_values($updates));
 	}
 
+	public function cancelApprovalAction(): void {
+		if (!$this->requirePost()) {
+			return;
+		}
+		$this->consumeApproval(false);
+		Minz_Request::forward($this->index(), true);
+	}
+
 	public function approveAction(): void {
 		if (!$this->requirePost()) {
 			return;
 		}
-		$pending = $this->snapshot(self::PENDING);
-		if (!Minz_Request::paramBoolean('trust_source') || ($pending['expires'] ?? 0) < time() ||
-			!hash_equals($pending['token'] ?? '', Minz_Request::paramString('approval', true))) {
+		$pending = Minz_Request::paramBoolean('trust_source') ? $this->consumeApproval(true) : [];
+		if ($pending === []) {
 			$this->failure(new RuntimeException('Approval is missing or expired. Review the package again.'));
 			return;
 		}
-		Minz_Session::_param(self::PENDING);
-		Minz_Session::_param(self::CHECKED);
 
 		$failed = 0;
 		$lastError = null;
@@ -202,14 +221,13 @@ class FreshExtension_extensionManager_Controller extends FreshRSS_ActionControll
 			'available' => $update['available'],
 			'source' => $update['source']['type'],
 		], $checked['updates']);
-		echo json_encode(['updates' => $updates], JSON_UNESCAPED_SLASHES);
+		echo json_encode(['updates' => $updates, 'statuses' => $checked['statuses']], JSON_UNESCAPED_SLASHES);
 		exit;
 	}
 
 	/** @param array<string, array<string,mixed>> $installed */
 	private function check(array $installed): array {
-		$checked = [
-			'updates' => (new ExtensionManager_UpdateChecker())->checkAll($installed),
+		$checked = (new ExtensionManager_UpdateChecker())->checkAll($installed) + [
 			'expires' => time() + self::APPROVAL_TIMEOUT,
 		];
 		Minz_Session::_param(self::CHECKED, ['snapshot' => $checked]);
@@ -229,6 +247,27 @@ class FreshExtension_extensionManager_Controller extends FreshRSS_ActionControll
 			'token' => bin2hex(random_bytes(32)),
 		]]);
 		Minz_Request::forward($this->index(), true);
+	}
+
+	private function consumeApproval(bool $install): array {
+		$token = Minz_Request::paramString('approval', true);
+		if (!Minz_Session::lock()) {
+			return [];
+		}
+		try {
+			$pending = $this->snapshot(self::PENDING);
+			if (!isset($pending['token']) || !hash_equals($pending['token'], $token) ||
+				($install && ($pending['expires'] ?? 0) < time())) {
+				return [];
+			}
+			Minz_Session::_param(self::PENDING);
+			if ($install) {
+				Minz_Session::_param(self::CHECKED);
+			}
+			return $pending;
+		} finally {
+			Minz_Session::unlock();
+		}
 	}
 
 	private function snapshot(string $key): array {

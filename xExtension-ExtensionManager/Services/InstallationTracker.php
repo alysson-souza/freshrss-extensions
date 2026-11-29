@@ -40,7 +40,9 @@ final class ExtensionManager_InstallationTracker {
 				continue;
 			}
 			$name = $extension->getEntrypoint();
-			$installed[$name] = $records[$name] ?? ['source_type' => 'manual'];
+			$installed[$name] = strcasecmp($name, 'ExtensionManager') === 0
+				? ['source_type' => 'manual']
+				: ($records[$name] ?? ['source_type' => 'manual']);
 			if ((string) ($installed[$name]['installed_version'] ?? '') !== $extension->getVersion()) {
 				unset($installed[$name]['last_commit_sha']);
 			}
@@ -67,6 +69,9 @@ final class ExtensionManager_InstallationTracker {
 			throw new RuntimeException('Could not stage extension installation records');
 		}
 		try {
+			if (realpath(dirname($temp)) !== realpath(dirname($file))) {
+				throw new RuntimeException('Could not stage the tracker beside its destination');
+			}
 			if (file_put_contents($temp, $content) !== strlen($content) || !rename($temp, $file)) {
 				throw new RuntimeException('Could not save extension installation records');
 			}

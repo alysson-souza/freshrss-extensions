@@ -19,7 +19,11 @@ return [
 		'branch' => 'Branch, tag, or commit',
 		'default_branch' => 'Default branch',
 		'review_package' => 'Review package',
-		'approve_package' => 'Install approved package',
+		'review_packages' => 'Review packages',
+		'approve_package' => 'Install package',
+		'approve_packages' => 'Install packages',
+		'repository' => 'Repository',
+		'commit' => 'Commit',
 		'trust_source' => 'I trust these publishers to run code with FreshRSS’s permissions.',
 		'archive_checksum' => 'ZIP SHA-256 checksum',
 
@@ -43,6 +47,8 @@ return [
 		'update_to' => 'Update to %s',
 		'check_updates' => 'Check for updates',
 		'no_update_found' => 'No update found',
+		'update_check_failed' => 'Could not check',
+		'recovery_failed' => 'Could not recover an interrupted installation. The backup is still on disk. Check the FreshRSS logs.',
 		'not_checked' => 'Not checked',
 
 		// Custom registries
