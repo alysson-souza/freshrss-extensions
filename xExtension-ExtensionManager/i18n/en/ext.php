@@ -6,18 +6,22 @@ return [
 		'title' => 'Extension Manager',
 
 		// Actions
-		'install' => 'Install',
 		'update' => 'Update',
 		'update_all' => 'Update All',
 		'upload' => 'Upload',
 		'open_manager' => 'Open Extension Manager',
 
 		// GitHub install
-		'install_github' => 'Install from GitHub',
+		'install_github' => 'Install from a repository',
 		'repo_url' => 'Repository URL',
 		'path' => 'Path within repository',
 		'path_help' => 'Leave empty or use "." for root. For multi-extension repos, specify the extension folder (e.g., "xExtension-Name")',
-		'branch' => 'Branch or tag',
+		'branch' => 'Branch, tag, or commit',
+		'default_branch' => 'Default branch',
+		'review_package' => 'Review package',
+		'approve_package' => 'Install approved package',
+		'trust_source' => 'I trust these publishers to run code with FreshRSS’s permissions.',
+		'archive_checksum' => 'ZIP SHA-256 checksum',
 
 		// ZIP upload
 		'upload_zip' => 'Upload ZIP File',
@@ -32,34 +36,24 @@ return [
 		'source' => 'Source',
 		'installed_at' => 'Installed',
 		'installed_label' => 'Installed',
-		'up_to_date' => 'Up to date',
 		'manual' => 'Manual',
 
 		// Updates
 		'updates_available' => '%d update(s) available',
 		'update_to' => 'Update to %s',
-		'check_interval' => 'Check for updates',
-		'manual_only' => 'Manual only',
-		'daily' => 'Daily',
-		'weekly' => 'Weekly',
-		'auto_update' => 'Auto-update extensions',
-		'auto_update_help' => 'Automatically update extensions when new versions are available',
+		'check_updates' => 'Check for updates',
+		'no_update_found' => 'No update found',
+		'not_checked' => 'Not checked',
 
 		// Custom registries
 		'custom_registries' => 'Custom registries',
-		'custom_registries_help' => 'One URL per line. Must point to a JSON file following the FreshRSS extension registry format.',
+		'custom_registries_help' => 'One HTTPS JSON registry URL per line. Use URLs without credentials.',
+		'invalid_registry_url' => 'Enter HTTPS registry URLs without credentials.',
 
 		// Feedback
 		'installed' => 'Extension "%s" installed successfully',
-		'updated' => 'Extension "%s" updated to version %s',
 		'all_updated' => '%d extension(s) updated successfully',
 		'some_failed' => '%d updated, %d failed',
-		'no_updates' => 'No extensions to update',
 		'install_failed' => 'Installation failed: %s',
-		'update_failed' => 'Update failed: %s',
-		'upload_failed' => 'File upload failed',
-		'not_found' => 'Extension not found',
-		'config_saved' => 'Configuration saved',
-		'error_missing_url' => 'Repository URL is required',
 	],
 ];

@@ -2,83 +2,78 @@
 
 declare(strict_types=1);
 
-class ExtensionManager_InstallationTracker {
-
+final class ExtensionManager_InstallationTracker {
 	private static ?self $instance = null;
 
-	/** @var array{version: string, extensions: array<string, array<string, mixed>>} */
-	private array $data;
-
-	private function __construct() {
-		$this->load();
-	}
-
 	public static function getInstance(): self {
-		if (self::$instance === null) {
-			self::$instance = new self();
-		}
-		return self::$instance;
+		return self::$instance ??= new self();
 	}
 
-	private function load(): void {
+	/** @return array<string, array<string, mixed>> */
+	public function getAll(): array {
 		$file = ExtensionManagerExtension::INSTALLED_FILE;
-		if (file_exists($file)) {
-			$content = file_get_contents($file);
-			if ($content !== false) {
-				$decoded = json_decode($content, true);
-				if (is_array($decoded)) {
-					$this->data = $decoded;
-					return;
+		if (is_link($file) || (file_exists($file) && !is_file($file))) {
+			throw new RuntimeException('Installation records must be a regular file');
+		}
+		if (!is_file($file)) {
+			return [];
+		}
+		$content = file_get_contents($file);
+		$data = $content === false ? null : json_decode($content, true);
+		if (!is_array($data['extensions'] ?? null)) {
+			throw new RuntimeException('Could not read extension installation records');
+		}
+		return array_filter($data['extensions'], 'is_array');
+	}
+
+	/** @return array<string, array<string, mixed>> */
+	public function inventory(): array {
+		try {
+			$records = $this->getAll();
+		} catch (RuntimeException $e) {
+			Minz_Log::warning($e->getMessage());
+			$records = [];
+		}
+		$installed = [];
+		foreach (Minz_ExtensionManager::listExtensions() as $extension) {
+			if (!str_starts_with($extension->getPath(), THIRDPARTY_EXTENSIONS_PATH . '/')) {
+				continue;
+			}
+			$name = $extension->getEntrypoint();
+			$installed[$name] = $records[$name] ?? ['source_type' => 'manual'];
+			if ((string) ($installed[$name]['installed_version'] ?? '') !== $extension->getVersion()) {
+				unset($installed[$name]['last_commit_sha']);
+			}
+			$installed[$name]['installed_version'] = $extension->getVersion();
+			foreach (['source_type', 'source_url', 'source_path', 'source_ref', 'installed_at'] as $field) {
+				if (!is_string($installed[$name][$field] ?? null)) {
+					unset($installed[$name][$field]);
 				}
 			}
 		}
-		$this->data = ['version' => '1.0', 'extensions' => []];
+		ksort($installed, SORT_NATURAL | SORT_FLAG_CASE);
+		return $installed;
 	}
 
-	private function save(): void {
-		$file = ExtensionManagerExtension::INSTALLED_FILE;
-		$dir = dirname($file);
-		if (!is_dir($dir)) {
-			mkdir($dir, 0755, true);
-		}
-		file_put_contents($file, json_encode($this->data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-	}
-
-	/**
-	 * @param array<string, mixed> $record
-	 */
+	/** Call while holding the installation lock. @param array<string, mixed> $record */
 	public function record(array $record): void {
-		$entrypoint = $record['entrypoint'];
-		$this->data['extensions'][$entrypoint] = array_merge($record, [
-			'installed_at' => date('c'),
-			'last_checked' => date('c'),
-		]);
-		$this->save();
-	}
-
-	/**
-	 * @return array<string, mixed>|null
-	 */
-	public function get(string $entrypoint): ?array {
-		return $this->data['extensions'][$entrypoint] ?? null;
-	}
-
-	/**
-	 * @return array<string, array<string, mixed>>
-	 */
-	public function getAll(): array {
-		return $this->data['extensions'] ?? [];
-	}
-
-	public function remove(string $entrypoint): void {
-		unset($this->data['extensions'][$entrypoint]);
-		$this->save();
-	}
-
-	public function updateLastChecked(string $entrypoint): void {
-		if (isset($this->data['extensions'][$entrypoint])) {
-			$this->data['extensions'][$entrypoint]['last_checked'] = date('c');
-			$this->save();
+		$extensions = $this->getAll();
+		$extensions[$record['entrypoint']] = $record + ['installed_at' => date('c')];
+		$content = json_encode(['version' => '1.0', 'extensions' => $extensions],
+			JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+		$file = ExtensionManagerExtension::INSTALLED_FILE;
+		$temp = tempnam(dirname($file), '.installed-');
+		if ($temp === false) {
+			throw new RuntimeException('Could not stage extension installation records');
+		}
+		try {
+			if (file_put_contents($temp, $content) !== strlen($content) || !rename($temp, $file)) {
+				throw new RuntimeException('Could not save extension installation records');
+			}
+		} finally {
+			if (is_file($temp)) {
+				unlink($temp);
+			}
 		}
 	}
 }

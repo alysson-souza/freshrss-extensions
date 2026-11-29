@@ -10,10 +10,6 @@ final class ExtensionManagerExtension extends Minz_Extension {
 	public const INSTALLED_FILE = self::DATA_PATH . '/installed.json';
 	public const CACHE_PATH = CACHE_PATH . '/extension_manager';
 
-	// Source repository for self-updates
-	public const SELF_REPO_URL = 'https://github.com/alysson-souza/freshrss-extensions';
-	public const SELF_REPO_PATH = 'xExtension-ExtensionManager';
-
 	#[\Override]
 	public function init(): void {
 		parent::init();
@@ -40,6 +36,9 @@ final class ExtensionManagerExtension extends Minz_Extension {
 
 	#[\Override]
 	public function install(): bool|string {
+		if (version_compare(FRESHRSS_VERSION, '1.31.0', '<')) {
+			return 'Extension Manager requires FreshRSS 1.31.0 or later';
+		}
 		if (!is_dir(self::DATA_PATH)) {
 			if (!mkdir(self::DATA_PATH, 0755, true)) {
 				return 'Failed to create data directory';
@@ -51,75 +50,7 @@ final class ExtensionManagerExtension extends Minz_Extension {
 			}
 		}
 
-		// Register self for updates
-		$this->registerSelf();
-
 		return true;
-	}
-
-	/**
-	 * Register this extension in the installation tracker so it can update itself.
-	 */
-	private function registerSelf(): void {
-		// Load tracker directly to avoid autoload issues during install
-		$trackerFile = self::INSTALLED_FILE;
-		$data = ['version' => '1.0', 'extensions' => []];
-
-		if (file_exists($trackerFile)) {
-			$content = file_get_contents($trackerFile);
-			if ($content !== false) {
-				$data = json_decode($content, true) ?? $data;
-			}
-		}
-
-		// Only register if not already tracked
-		if (!isset($data['extensions']['ExtensionManager'])) {
-			$metadata = $this->getMetadata();
-			$commitSha = $this->fetchLatestCommitSha();
-
-			$data['extensions']['ExtensionManager'] = [
-				'entrypoint' => 'ExtensionManager',
-				'source_type' => 'github',
-				'source_url' => self::SELF_REPO_URL,
-				'source_path' => self::SELF_REPO_PATH,
-				'source_ref' => 'main',
-				'installed_version' => $metadata['version'] ?? '1.0.1',
-				'last_commit_sha' => $commitSha,
-				'installed_at' => date('c'),
-				'directory' => 'xExtension-ExtensionManager',
-			];
-
-			file_put_contents($trackerFile, json_encode($data, JSON_PRETTY_PRINT));
-		}
-	}
-
-	/**
-	 * Fetch the latest commit SHA from GitHub.
-	 */
-	private function fetchLatestCommitSha(): ?string {
-		try {
-			$apiUrl = 'https://api.github.com/repos/alysson-souza/freshrss-extensions/commits/main';
-			$data = ExtensionManager_HttpClient::getJson($apiUrl, 10);
-			return $data['sha'] ?? null;
-		} catch (Exception $e) {
-			return null;
-		}
-	}
-
-	/**
-	 * Get extension metadata from metadata.json.
-	 *
-	 * @return array<string, mixed>
-	 */
-	private function getMetadata(): array {
-		$metadataFile = $this->getPath() . '/metadata.json';
-		if (file_exists($metadataFile)) {
-			$content = file_get_contents($metadataFile);
-			if ($content !== false) {
-				return json_decode($content, true) ?? [];
-			}
-		}
-		return [];
 	}
 
 	#[\Override]
@@ -130,12 +61,16 @@ final class ExtensionManagerExtension extends Minz_Extension {
 	#[\Override]
 	public function handleConfigureAction(): void {
 		if (Minz_Request::isPost()) {
-			$config = [
-				'check_updates_interval' => Minz_Request::paramInt('check_updates_interval'),
-				'auto_update' => Minz_Request::paramBoolean('auto_update'),
-				'custom_registries' => Minz_Request::paramTextToArray('custom_registries'),
-			];
-			$this->setSystemConfiguration($config);
+			$registries = array_filter(array_map('trim', Minz_Request::paramTextToArray('custom_registries', true)),
+				static fn (string $url): bool => $url !== '');
+			foreach ($registries as $url) {
+				if (!ExtensionManager_HttpClient::isHttpsUrl($url)) {
+					Minz_Request::bad(_t('ext.extension_manager.invalid_registry_url'),
+						['c' => 'extension', 'a' => 'configure', 'e' => $this->getName()]);
+					return;
+				}
+			}
+			$this->setSystemConfiguration(['custom_registries' => array_values(array_unique($registries))]);
 		}
 	}
 }

@@ -2,142 +2,59 @@
 
 declare(strict_types=1);
 
-class ExtensionManager_ExtensionValidator {
-
-	private const MAX_UNCOMPRESSED_SIZE = 50 * 1024 * 1024;
+final class ExtensionManager_ExtensionValidator {
+	private const MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
 	private const MAX_FILES = 500;
 	private const MAX_COMPRESSION_RATIO = 100;
 
 	public function validateZipArchive(ZipArchive $zip): void {
-		$numFiles = $zip->numFiles;
-		if ($numFiles > self::MAX_FILES) {
-			throw new RuntimeException(
-				sprintf('ZIP contains too many files (%d). Maximum allowed: %d', $numFiles, self::MAX_FILES)
-			);
+		$compressed = filesize($zip->filename);
+		if ($compressed === false || $compressed === 0 || $compressed > ExtensionManager_HttpClient::MAX_ARCHIVE_BYTES) {
+			throw new RuntimeException('Invalid or oversized ZIP archive');
+		}
+		if ($zip->numFiles > self::MAX_FILES) {
+			throw new RuntimeException('ZIP contains too many files');
 		}
 
-		$totalUncompressed = 0;
-		$compressedSize = filesize($zip->filename) ?: 0;
-
-		for ($i = 0; $i < $numFiles; $i++) {
+		$total = 0;
+		for ($i = 0; $i < $zip->numFiles; $i++) {
 			$stat = $zip->statIndex($i);
-			if ($stat === false) {
-				continue;
+			if ($stat === false || !$zip->getExternalAttributesIndex($i, $system, $attributes)) {
+				throw new RuntimeException('Could not inspect ZIP entry');
 			}
-
-			$totalUncompressed += $stat['size'];
-
-			if ($totalUncompressed > self::MAX_UNCOMPRESSED_SIZE) {
-				throw new RuntimeException(
-					sprintf('ZIP uncompressed size exceeds limit (%d MB). Maximum allowed: %d MB',
-						(int)($totalUncompressed / 1024 / 1024),
-						(int)(self::MAX_UNCOMPRESSED_SIZE / 1024 / 1024)
-					)
-				);
+			$this->validatePath(rtrim($stat['name'], '/'));
+			$mode = ($attributes >> 16) & 0170000;
+			if ($system === ZipArchive::OPSYS_UNIX && !in_array($mode, [0, 0100000, 0040000], true)) {
+				throw new RuntimeException('ZIP contains a link or special file');
 			}
-		}
-
-		if ($compressedSize > 0) {
-			$ratio = $totalUncompressed / $compressedSize;
-			if ($ratio > self::MAX_COMPRESSION_RATIO) {
-				throw new RuntimeException(
-					sprintf('ZIP compression ratio too high (%.1f:1). Maximum allowed: %d:1. Possible zip bomb.',
-						$ratio,
-						self::MAX_COMPRESSION_RATIO
-					)
-				);
+			$total += $stat['size'];
+			if ($total > self::MAX_UNCOMPRESSED_BYTES || $total > $compressed * self::MAX_COMPRESSION_RATIO) {
+				throw new RuntimeException('ZIP exceeds extraction limits');
 			}
-		}
-	}
-
-	public function validatePhpCode(string $code): void {
-		$dangerous = [
-			'/\beval\s*\(/i' => 'eval()',
-			'/\bexec\s*\(/i' => 'exec()',
-			'/\bsystem\s*\(/i' => 'system()',
-			'/\bpassthru\s*\(/i' => 'passthru()',
-			'/\bshell_exec\s*\(/i' => 'shell_exec()',
-			'/\bpopen\s*\(/i' => 'popen()',
-			'/\bproc_open\s*\(/i' => 'proc_open()',
-			'/\bcreate_function\s*\(/i' => 'create_function()',
-		];
-
-		foreach ($dangerous as $pattern => $name) {
-			if (preg_match($pattern, $code)) {
-				throw new RuntimeException("Security violation: $name is not allowed");
-			}
-		}
-
-		if (!preg_match('/class\s+\w+Extension\s+extends\s+Minz_Extension/i', $code)) {
-			throw new RuntimeException('Extension class must extend Minz_Extension');
 		}
 	}
 
 	public function validatePath(string $path): void {
-		$normalized = str_replace('\\', '/', $path);
-
-		if (str_contains($normalized, '..')) {
-			throw new RuntimeException('Path traversal detected');
+		if ($path === '' || preg_match('/[\\\\:\x00-\x1f\x7f]/', $path) === 1) {
+			throw new RuntimeException('Invalid extension path');
 		}
-
-		if (str_starts_with($normalized, '/')) {
-			throw new RuntimeException('Absolute paths not allowed');
-		}
-
-		$decoded = urldecode($path);
-		if ($decoded !== $path && str_contains($decoded, '..')) {
-			throw new RuntimeException('Encoded path traversal detected');
-		}
-
-		if (str_contains($path, "\0")) {
-			throw new RuntimeException('Null bytes not allowed');
-		}
-	}
-
-	public function verifyPathWithinTarget(string $filePath, string $targetDir): void {
-		$realTarget = realpath($targetDir);
-		if ($realTarget === false) {
-			return;
-		}
-
-		$realFile = realpath(dirname($filePath));
-		if ($realFile === false) {
-			return;
-		}
-
-		if (!str_starts_with($realFile . '/', $realTarget . '/') && $realFile !== $realTarget) {
-			if (file_exists($filePath)) {
-				@unlink($filePath);
-			}
-			throw new RuntimeException('File extracted outside target directory');
-		}
-
-		if (is_link($filePath)) {
-			$linkTarget = readlink($filePath);
-			if ($linkTarget !== false) {
-				$resolvedLink = realpath(dirname($filePath) . '/' . $linkTarget);
-				if ($resolvedLink !== false && !str_starts_with($resolvedLink, $realTarget)) {
-					@unlink($filePath);
-					throw new RuntimeException('Symlink points outside target directory');
-				}
+		foreach (explode('/', $path) as $part) {
+			if ($part === '' || $part === '.' || $part === '..' ||
+				in_array(strtolower($part), ['.htaccess', '.user.ini', 'web.config'], true)) {
+				throw new RuntimeException('Invalid extension path');
 			}
 		}
 	}
 
-	/**
-	 * @param array<string, mixed> $metadata
-	 */
+	public static function isEntrypoint(string $name): bool {
+		return preg_match('/^[a-zA-Z_][a-zA-Z0-9_]{0,79}$/D', $name) === 1;
+	}
+
+	/** @param array<mixed> $metadata */
 	public function validateMetadata(array $metadata): void {
-		if (empty($metadata['name'])) {
-			throw new RuntimeException('metadata.json missing required field: name');
-		}
-
-		if (empty($metadata['entrypoint'])) {
-			throw new RuntimeException('metadata.json missing required field: entrypoint');
-		}
-
-		if (!ctype_alnum(str_replace('_', '', $metadata['entrypoint']))) {
-			throw new RuntimeException('Invalid entrypoint format');
+		if (!is_string($metadata['name'] ?? null) || trim($metadata['name']) === '' ||
+			!is_string($metadata['entrypoint'] ?? null) || !self::isEntrypoint($metadata['entrypoint'])) {
+			throw new RuntimeException('Extension metadata has an invalid name or entrypoint');
 		}
 	}
 }

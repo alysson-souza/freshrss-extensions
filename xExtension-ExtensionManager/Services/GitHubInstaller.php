@@ -2,415 +2,119 @@
 
 declare(strict_types=1);
 
-class ExtensionManager_GitHubInstaller {
+final class ExtensionManager_GitHubInstaller {
 
-	private ExtensionManager_ExtensionValidator $validator;
-	private ExtensionManager_InstallationTracker $tracker;
+	/**
+	 * Resolve a branch, tag, or default branch to the commit shown for approval.
+	 * @return array{url: string, host: string, repo: string, type: string, ref: string, sha: string, path: string}
+	 */
+	public function prepare(string $url, string $path, string $ref): array {
+		$source = $this->parseUrl($url);
+		$path = trim($path, '/');
+		if ($path !== '.') {
+			(new ExtensionManager_ExtensionValidator())->validatePath($path);
+		}
+		if ($ref === '') {
+			$info = ExtensionManager_HttpClient::getJson($this->apiUrl($source));
+			$ref = $info['default_branch'] ?? '';
+		}
+		if (!is_string($ref) || $ref === '' || strlen($ref) > 255 || preg_match('/[\x00-\x20\x7f]/', $ref)) {
+			throw new RuntimeException('Specify a branch, tag or full commit SHA');
+		}
 
-	public function __construct() {
-		$this->validator = new ExtensionManager_ExtensionValidator();
-		$this->tracker = ExtensionManager_InstallationTracker::getInstance();
+		$sha = $ref;
+		if (!self::isCommit($sha)) {
+			$commits = match ($source['type']) {
+				'github' => '/commits/',
+				'gitlab' => '/repository/commits/',
+				default => '/git/commits/',
+			};
+			$commit = ExtensionManager_HttpClient::getJson($this->apiUrl($source) . $commits . rawurlencode($ref));
+			$sha = $commit[$source['type'] === 'gitlab' ? 'id' : 'sha'] ?? '';
+		}
+		if (!is_string($sha) || !self::isCommit($sha)) {
+			throw new RuntimeException('Could not resolve the requested ref to a commit');
+		}
+		return $source + ['ref' => $ref, 'sha' => strtolower($sha), 'path' => $path];
+	}
+
+	/** @param array{url:string, host:string, repo:string, type:string, ref:string, sha:string, path:string} $source */
+	public function metadata(array $source): ?array {
+		$file = $source['path'] === '.' ? 'metadata.json' : $source['path'] . '/metadata.json';
+		$encoded = implode('/', array_map('rawurlencode', explode('/', $file)));
+		$url = match ($source['type']) {
+			'github' => 'https://raw.githubusercontent.com/' . $source['repo'] . '/' . $source['sha'] . '/' . $encoded,
+			'gitlab' => $this->apiUrl($source) . '/repository/files/' . rawurlencode($file) . '/raw?ref=' . $source['sha'],
+			default => $source['url'] . '/raw/commit/' . $source['sha'] . '/' . $encoded,
+		};
+		return ExtensionManager_HttpClient::getJson($url);
 	}
 
 	/**
-	 * Install extension from a GitHub repository.
-	 *
-	 * @param string $repoUrl Full GitHub URL (e.g., https://github.com/user/repo)
-	 * @param string $path Path within repo (e.g., 'xExtension-Name' or '.')
-	 * @param string $ref Branch or tag name
-	 * @return array{name: string, version: string, entrypoint: string}
-	 * @throws InvalidArgumentException|RuntimeException on failure
+	 * Fetch the commit that was approved, never resolve the mutable ref again.
+	 * @param array{url:string, host:string, repo:string, type:string, ref:string, sha:string, path:string} $source
+	 * @param array<string,mixed>|null $previous
+	 * @return array{name:string, version:string, entrypoint:string}
 	 */
-	public function install(string $repoUrl, string $path = '.', string $ref = ''): array {
-		$parsed = $this->parseGitUrl($repoUrl);
-		if ($parsed === null) {
-			throw new InvalidArgumentException('Invalid Git URL');
+	public function install(array $source, string $expected, ?array $previous, string $version): array {
+		$archiveUrl = match ($source['type']) {
+			'github' => 'https://codeload.github.com/' . $source['repo'] . '/zip/' . $source['sha'],
+			'gitlab' => $source['url'] . '/-/archive/' . $source['sha'] . '/' . basename($source['repo']) . '-' . $source['sha'] . '.zip',
+			default => $source['url'] . '/archive/' . $source['sha'] . '.zip',
+		};
+		$content = ExtensionManager_HttpClient::getArchive($archiveUrl);
+		$temp = tempnam(sys_get_temp_dir(), 'freshrss_ext_');
+		if ($temp === false) {
+			throw new RuntimeException('Could not stage the downloaded archive');
 		}
-
-		// If no ref specified, try to detect default branch or try common ones
-		$branches = $ref !== '' ? [$ref] : $this->getBranchesToTry($parsed);
-		$lastError = null;
-
-		foreach ($branches as $branch) {
-			$zipUrl = $this->buildArchiveUrl($parsed, $branch);
-
-			try {
-				$tempZip = $this->downloadFile($zipUrl);
-				try {
-					return $this->extractAndInstall($tempZip, $path, $parsed, $branch);
-				} finally {
-					@unlink($tempZip);
-				}
-			} catch (RuntimeException $e) {
-				$lastError = $e;
-				// Try next branch
-				continue;
+		try {
+			$digest = hash('sha256', $content);
+			if (file_put_contents($temp, $content) !== strlen($content)) {
+				throw new RuntimeException('Could not write the downloaded archive');
 			}
+			unset($content);
+			return (new ExtensionManager_ZipInstaller())->install($temp, $digest, $source['path'], [
+				'source_type' => $source['type'],
+				'source_url' => $source['url'],
+				'source_path' => $source['path'],
+				'source_ref' => $source['ref'],
+				'last_commit_sha' => $source['sha'],
+			], $expected, $previous, $version);
+		} finally {
+			unlink($temp);
 		}
-
-		throw $lastError ?? new RuntimeException('Failed to download extension');
 	}
 
-	/**
-	 * Get list of branches to try for download.
-	 *
-	 * @param array{owner: string, repo: string, host: string, type: string} $parsed
-	 * @return array<int, string>
-	 */
-	private function getBranchesToTry(array $parsed): array {
-		// Try to get default branch from API (only for GitHub currently)
-		if ($parsed['type'] === 'github') {
-			$defaultBranch = $this->getDefaultBranch($parsed);
-			if ($defaultBranch !== null) {
-				return [$defaultBranch];
-			}
+	/** @return array{url:string, host:string, repo:string, type:string} */
+	private function parseUrl(string $url): array {
+		$parts = parse_url($url);
+		if (!ExtensionManager_HttpClient::isHttpsUrl($url) ||
+			isset($parts['query']) || isset($parts['fragment']) || isset($parts['port'])) {
+			throw new RuntimeException('Enter an HTTPS repository URL without credentials, query or fragment');
 		}
-
-		// Fallback: try common branch names
-		return ['main', 'master'];
+		$host = strtolower($parts['host']);
+		$path = preg_replace('/\.git$/', '', trim($parts['path'] ?? '', '/'));
+		if (!preg_match('~^[a-zA-Z0-9_][a-zA-Z0-9_.-]*/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$~D', $path)) {
+			throw new RuntimeException('Enter the repository URL, with its owner and repository name');
+		}
+		$type = match ($host) {
+			'github.com' => 'github',
+			'gitlab.com' => 'gitlab',
+			default => 'generic',
+		};
+		return ['url' => 'https://' . $host . '/' . $path, 'host' => $host, 'repo' => $path, 'type' => $type];
 	}
 
-	/**
-	 * Build archive download URL for different git hosting platforms.
-	 *
-	 * @param array{owner: string, repo: string, host: string, type: string} $parsed
-	 */
-	private function buildArchiveUrl(array $parsed, string $branch): string {
-		return match ($parsed['type']) {
-			'github' => sprintf(
-				'https://github.com/%s/%s/archive/refs/heads/%s.zip',
-				$parsed['owner'],
-				$parsed['repo'],
-				$branch
-			),
-			'gitlab' => sprintf(
-				'https://gitlab.com/%s/%s/-/archive/%s/%s-%s.zip',
-				$parsed['owner'],
-				$parsed['repo'],
-				$branch,
-				$parsed['repo'],
-				$branch
-			),
-			default => sprintf(
-				'https://%s/%s/%s/archive/%s.zip',
-				$parsed['host'],
-				$parsed['owner'],
-				$parsed['repo'],
-				$branch
-			),
+	/** @param array{host:string, repo:string, type:string} $source */
+	private function apiUrl(array $source): string {
+		return match ($source['type']) {
+			'github' => 'https://api.github.com/repos/' . $source['repo'],
+			'gitlab' => 'https://gitlab.com/api/v4/projects/' . rawurlencode($source['repo']),
+			default => 'https://' . $source['host'] . '/api/v1/repos/' . $source['repo'],
 		};
 	}
 
-	/**
-	 * Get the default branch from GitHub API.
-	 *
-	 * @param array{owner: string, repo: string, host: string, type: string} $parsed
-	 */
-	private function getDefaultBranch(array $parsed): ?string {
-		$apiUrl = sprintf('https://api.github.com/repos/%s/%s', $parsed['owner'], $parsed['repo']);
-
-		$data = ExtensionManager_HttpClient::getJson($apiUrl);
-		return $data['default_branch'] ?? null;
-	}
-
-	/**
-	 * Install from registry entry (pre-configured metadata).
-	 *
-	 * @param array<string, mixed> $extension Registry entry
-	 * @return array{name: string, version: string, entrypoint: string}
-	 */
-	public function installFromRegistry(array $extension): array {
-		$repoUrl = $extension['url'] ?? '';
-		$path = $extension['directory'] ?? '.';
-		$ref = $extension['branch'] ?? '';  // Empty = auto-detect
-
-		return $this->install($repoUrl, $path, $ref);
-	}
-
-	/**
-	 * @return array{owner: string, repo: string, host: string, type: string}|null
-	 */
-	private function parseGitUrl(string $url): ?array {
-		$patterns = [
-			'/^https?:\/\/(github\.com)\/([^\/]+)\/([^\/\.]+)(?:\.git)?(?:\/.*)?$/' => 'github',
-			'/^git@(github\.com):([^\/]+)\/([^\/\.]+)(?:\.git)?$/' => 'github',
-			'/^https?:\/\/(gitlab\.com)\/([^\/]+)\/([^\/\.]+)(?:\.git)?(?:\/.*)?$/' => 'gitlab',
-			'/^https?:\/\/([^\/]+)\/([^\/]+)\/([^\/\.]+)(?:\.git)?(?:\/.*)?$/' => 'generic',
-		];
-
-		foreach ($patterns as $pattern => $type) {
-			if (preg_match($pattern, $url, $matches)) {
-				return [
-					'host' => $matches[1],
-					'owner' => $matches[2],
-					'repo' => $matches[3],
-					'type' => $type,
-				];
-			}
-		}
-
-		return null;
-	}
-
-	private function downloadFile(string $url): string {
-		$tempFile = tempnam(sys_get_temp_dir(), 'freshrss_ext_');
-		if ($tempFile === false) {
-			throw new RuntimeException('Failed to create temporary file');
-		}
-
-		// Use cURL if available (handles redirects better)
-		if (function_exists('curl_init')) {
-			$ch = curl_init();
-			$fp = fopen($tempFile, 'w');
-			if ($fp === false) {
-				@unlink($tempFile);
-				throw new RuntimeException('Failed to open temporary file for writing');
-			}
-
-			curl_setopt_array($ch, [
-				CURLOPT_URL => $url,
-				CURLOPT_FILE => $fp,
-				CURLOPT_FOLLOWLOCATION => true,
-				CURLOPT_MAXREDIRS => 5,
-				CURLOPT_CONNECTTIMEOUT => 10,
-				CURLOPT_TIMEOUT => 60,
-				CURLOPT_USERAGENT => 'FreshRSS-ExtensionManager/1.0',
-				CURLOPT_SSL_VERIFYPEER => true,
-				CURLOPT_SSL_VERIFYHOST => 2,
-			]);
-
-			$success = curl_exec($ch);
-			$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-			$error = curl_error($ch);
-			curl_close($ch);
-			fclose($fp);
-
-			if (!$success || $httpCode !== 200) {
-				@unlink($tempFile);
-				throw new RuntimeException("Failed to download from: $url (HTTP $httpCode" . ($error ? ", $error" : '') . ')');
-			}
-
-			return $tempFile;
-		}
-
-		// Fallback to file_get_contents
-		$context = stream_context_create([
-			'http' => [
-				'method' => 'GET',
-				'header' => [
-					'User-Agent: FreshRSS-ExtensionManager/1.0',
-					'Accept: application/octet-stream',
-				],
-				'follow_location' => true,
-				'max_redirects' => 5,
-				'timeout' => 30,
-			],
-			'ssl' => [
-				'verify_peer' => true,
-				'verify_peer_name' => true,
-			],
-		]);
-
-		$content = @file_get_contents($url, false, $context);
-		if ($content === false) {
-			@unlink($tempFile);
-			throw new RuntimeException("Failed to download from: $url");
-		}
-
-		if (file_put_contents($tempFile, $content) === false) {
-			@unlink($tempFile);
-			throw new RuntimeException('Failed to save downloaded file');
-		}
-
-		return $tempFile;
-	}
-
-	/**
-	 * @param array{owner: string, repo: string, host: string, type: string} $source
-	 * @return array{name: string, version: string, entrypoint: string}
-	 */
-	private function extractAndInstall(string $zipPath, string $subPath, array $source, string $ref): array {
-		if (!extension_loaded('zip')) {
-			throw new RuntimeException('ZIP extension is not available');
-		}
-
-		$zip = new ZipArchive();
-		if ($zip->open($zipPath) !== true) {
-			throw new RuntimeException('Failed to open ZIP archive');
-		}
-
-		try {
-			// Validate against zip bombs before extracting
-			$this->validator->validateZipArchive($zip);
-
-			$rootFolder = $this->findRootFolder($zip);
-			$extensionPath = $subPath === '.' ? $rootFolder : $rootFolder . '/' . ltrim($subPath, '/');
-
-			$metadata = $this->validateExtensionInZip($zip, $extensionPath);
-
-			$targetDir = 'xExtension-' . $metadata['entrypoint'];
-			$targetPath = THIRDPARTY_EXTENSIONS_PATH . '/' . $targetDir;
-
-			if (is_dir($targetPath)) {
-				$this->recursiveDelete($targetPath);
-			}
-
-			$this->extractExtension($zip, $extensionPath, $targetPath);
-
-			// Get current commit SHA for update tracking
-			$commitSha = $this->getLatestCommitSha($source, $ref);
-
-			$this->tracker->record([
-				'entrypoint' => $metadata['entrypoint'],
-				'source_type' => $source['type'],
-				'source_url' => sprintf('https://%s/%s/%s', $source['host'], $source['owner'], $source['repo']),
-				'source_path' => $subPath,
-				'source_ref' => $ref,
-				'installed_version' => $metadata['version'] ?? '0.0.0',
-				'last_commit_sha' => $commitSha,
-				'directory' => $targetDir,
-			]);
-
-			return [
-				'name' => $metadata['name'],
-				'version' => $metadata['version'] ?? '0.0.0',
-				'entrypoint' => $metadata['entrypoint'],
-			];
-		} finally {
-			$zip->close();
-		}
-	}
-
-	private function findRootFolder(ZipArchive $zip): string {
-		$firstEntry = $zip->getNameIndex(0);
-		if ($firstEntry === false) {
-			throw new RuntimeException('Empty ZIP archive');
-		}
-		$parts = explode('/', $firstEntry);
-		return $parts[0];
-	}
-
-	/**
-	 * @return array<string, mixed>
-	 */
-	private function validateExtensionInZip(ZipArchive $zip, string $path): array {
-		$metadataPath = rtrim($path, '/') . '/metadata.json';
-		$extensionPath = rtrim($path, '/') . '/extension.php';
-
-		if ($zip->locateName($metadataPath) === false) {
-			throw new RuntimeException('metadata.json not found in extension');
-		}
-		if ($zip->locateName($extensionPath) === false) {
-			throw new RuntimeException('extension.php not found in extension');
-		}
-
-		$metadataContent = $zip->getFromName($metadataPath);
-		if ($metadataContent === false) {
-			throw new RuntimeException('Failed to read metadata.json');
-		}
-
-		$metadata = json_decode($metadataContent, true);
-		if (!is_array($metadata)) {
-			throw new RuntimeException('Invalid metadata.json format');
-		}
-
-		$this->validator->validateMetadata($metadata);
-
-		$extensionContent = $zip->getFromName($extensionPath);
-		if ($extensionContent !== false) {
-			$this->validator->validatePhpCode($extensionContent);
-		}
-
-		return $metadata;
-	}
-
-	private function extractExtension(ZipArchive $zip, string $sourcePath, string $targetPath): void {
-		$sourcePath = rtrim($sourcePath, '/') . '/';
-		$sourceLen = strlen($sourcePath);
-
-		if (!mkdir($targetPath, 0755, true) && !is_dir($targetPath)) {
-			throw new RuntimeException('Failed to create extension directory');
-		}
-
-		for ($i = 0; $i < $zip->numFiles; $i++) {
-			$name = $zip->getNameIndex($i);
-			if ($name === false) {
-				continue;
-			}
-
-			if (!str_starts_with($name, $sourcePath)) {
-				continue;
-			}
-
-			$relativePath = substr($name, $sourceLen);
-			if ($relativePath === '' || $relativePath === false) {
-				continue;
-			}
-
-			$this->validator->validatePath($relativePath);
-
-			$targetFile = $targetPath . '/' . $relativePath;
-
-			if (str_ends_with($name, '/')) {
-				if (!is_dir($targetFile)) {
-					mkdir($targetFile, 0755, true);
-				}
-			} else {
-				$parentDir = dirname($targetFile);
-				if (!is_dir($parentDir)) {
-					mkdir($parentDir, 0755, true);
-				}
-
-				$content = $zip->getFromIndex($i);
-				if ($content === false) {
-					throw new RuntimeException("Failed to extract: $relativePath");
-				}
-				file_put_contents($targetFile, $content);
-				// Verify file ended up in the right place
-				$this->validator->verifyPathWithinTarget($targetFile, $targetPath);
-			}
-		}
-	}
-
-	/**
-	 * Get the latest commit SHA for a repository/branch.
-	 *
-	 * @param array{owner: string, repo: string, host: string, type: string} $source
-	 */
-	private function getLatestCommitSha(array $source, string $ref): ?string {
-		// Only GitHub API is supported for now
-		if ($source['type'] !== 'github') {
-			return null;
-		}
-
-		try {
-			$apiUrl = sprintf(
-				'https://api.github.com/repos/%s/%s/commits/%s',
-				$source['owner'],
-				$source['repo'],
-				$ref
-			);
-
-			$data = ExtensionManager_HttpClient::getJson($apiUrl);
-			return $data['sha'] ?? null;
-		} catch (Exception $e) {
-			return null;
-		}
-	}
-
-	private function recursiveDelete(string $path): void {
-		if (is_dir($path)) {
-			$items = scandir($path);
-			if ($items !== false) {
-				foreach ($items as $item) {
-					if ($item !== '.' && $item !== '..') {
-						$this->recursiveDelete($path . '/' . $item);
-					}
-				}
-			}
-			rmdir($path);
-		} elseif (is_file($path)) {
-			unlink($path);
-		}
+	private static function isCommit(string $sha): bool {
+		return preg_match('/^[a-fA-F0-9]{40}$/D', $sha) === 1;
 	}
 }

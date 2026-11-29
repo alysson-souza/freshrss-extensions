@@ -7,6 +7,31 @@ $this->partial('aside_configure');
 <main class="post extmgr">
 	<h1><?= _t('ext.extension_manager.title') ?></h1>
 
+	<?php if (!empty($this->pending)): ?>
+	<section class="box">
+		<h2><?= _t('ext.extension_manager.review_package') ?></h2>
+		<ul>
+			<?php foreach ($this->pending['packages'] as $package): ?>
+			<li>
+				<strong><?= htmlspecialchars($package['entrypoint']) ?></strong>
+				<?= htmlspecialchars($package['available']) ?>
+				<br />
+				<?= htmlspecialchars($package['source']['url']) ?>
+				<code><?= htmlspecialchars($package['source']['sha']) ?></code>
+			</li>
+			<?php endforeach; ?>
+		</ul>
+		<form method="post" action="<?= _url('extensionManager', 'approve') ?>">
+			<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
+			<input type="hidden" name="approval" value="<?= htmlspecialchars($this->pending['token']) ?>" />
+			<label><input type="checkbox" name="trust_source" value="1" required /> <?= _t('ext.extension_manager.trust_source') ?></label>
+			<button type="submit" class="btn btn-important"><?= _t('ext.extension_manager.approve_package') ?></button>
+		</form>
+	</section>
+	<?php endif; ?>
+
+	<p><a class="btn" href="<?= _url('extensionManager', 'index', 'check_updates', '1') ?>"><?= _t('ext.extension_manager.check_updates') ?></a></p>
+
 	<?php if (!empty($this->availableUpdates)): ?>
 	<div class="alert alert-warn">
 		<strong><?= _t('ext.extension_manager.updates_available', count($this->availableUpdates)) ?></strong>
@@ -42,13 +67,13 @@ $this->partial('aside_configure');
 			<div class="form-group">
 				<label class="group-name" for="ref"><?= _t('ext.extension_manager.branch') ?></label>
 				<div class="group-controls">
-					<input type="text" id="ref" name="ref" placeholder="main" />
+					<input type="text" id="ref" name="ref" placeholder="<?= _t('ext.extension_manager.default_branch') ?>" />
 				</div>
 			</div>
 
 			<div class="form-group form-actions">
 				<div class="group-controls">
-					<button type="submit" class="btn btn-important"><?= _t('ext.extension_manager.install') ?></button>
+					<button type="submit" class="btn btn-important"><?= _t('ext.extension_manager.review_package') ?></button>
 				</div>
 			</div>
 		</form>
@@ -64,6 +89,16 @@ $this->partial('aside_configure');
 				<div class="group-controls">
 					<input type="file" id="extension_zip" name="extension_zip" accept=".zip" />
 				</div>
+			</div>
+
+			<div class="form-group">
+				<label class="group-name" for="archive_sha256"><?= _t('ext.extension_manager.archive_checksum') ?></label>
+				<div class="group-controls">
+					<input type="text" id="archive_sha256" name="archive_sha256" pattern="[a-fA-F0-9]{64}" required />
+				</div>
+			</div>
+			<div class="form-group">
+				<label><input type="checkbox" name="trust_source" value="1" required /> <?= _t('ext.extension_manager.trust_source') ?></label>
 			</div>
 
 			<div class="form-group form-actions">
@@ -100,8 +135,8 @@ $this->partial('aside_configure');
 				?>
 					<tr class="<?= $isInstalled ? 'installed' : '' ?>">
 						<td title="<?= htmlspecialchars($ext['name'] ?? $entrypoint) ?>">
-							<?php if (!empty($ext['url'])): ?>
-							<a href="<?= htmlspecialchars($ext['url']) ?>" target="_blank" rel="noopener">
+							<?php if (ExtensionManager_HttpClient::isHttpsUrl($ext['url'] ?? '')): ?>
+							<a href="<?= htmlspecialchars($ext['url']) ?>" target="_blank" rel="noopener noreferrer">
 								<?= htmlspecialchars($ext['name'] ?? $entrypoint) ?>
 							</a>
 							<?php else: ?>
@@ -117,7 +152,7 @@ $this->partial('aside_configure');
 								<form method="post" action="<?= _url('extensionManager', 'update') ?>" class="inline">
 									<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
 									<input type="hidden" name="entrypoint" value="<?= htmlspecialchars($entrypoint) ?>" />
-									<button type="submit" class="btn btn-attention extmgr-btn" title="<?= _t('ext.extension_manager.update_to', $this->availableUpdates[$entrypoint]['available'] ?? '') ?>">
+									<button type="submit" class="btn btn-attention extmgr-btn" title="<?= htmlspecialchars(_t('ext.extension_manager.update_to', $this->availableUpdates[$entrypoint]['available'] ?? '')) ?>">
 										<?= _t('ext.extension_manager.update') ?>
 									</button>
 								</form>
@@ -129,7 +164,7 @@ $this->partial('aside_configure');
 								<input type="hidden" name="_csrf" value="<?= FreshRSS_Auth::csrfToken() ?>" />
 								<input type="hidden" name="entrypoint" value="<?= htmlspecialchars($entrypoint) ?>" />
 								<button type="submit" class="btn btn-important extmgr-btn">
-									<?= _t('ext.extension_manager.install') ?>
+									<?= _t('ext.extension_manager.review_package') ?>
 								</button>
 							</form>
 							<?php endif; ?>
@@ -162,9 +197,10 @@ $this->partial('aside_configure');
 						<td><?= htmlspecialchars($entrypoint) ?></td>
 						<td><?= htmlspecialchars((string) ($record['installed_version'] ?? '-')) ?></td>
 						<td>
-							<?php if (($record['source_type'] ?? '') === 'github'): ?>
-								<a href="<?= htmlspecialchars($record['source_url'] ?? '') ?>" target="_blank" rel="noopener">
-									GitHub
+							<?php if (is_string($record['source_url'] ?? null) &&
+								ExtensionManager_HttpClient::isHttpsUrl($record['source_url'])): ?>
+								<a href="<?= htmlspecialchars($record['source_url'] ?? '') ?>" target="_blank" rel="noopener noreferrer">
+									<?= htmlspecialchars(ucfirst($record['source_type'] ?? 'unknown')) ?>
 								</a>
 								<?php if (!empty($record['source_path']) && $record['source_path'] !== '.'): ?>
 									<small>(<?= htmlspecialchars($record['source_path']) ?>)</small>

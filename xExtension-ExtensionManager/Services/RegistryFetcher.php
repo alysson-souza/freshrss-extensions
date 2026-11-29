@@ -17,8 +17,17 @@ class ExtensionManager_RegistryFetcher {
 
 		foreach ([self::OFFICIAL_REGISTRY, ...$this->getCustomRegistries()] as $registryUrl) {
 			foreach ($this->fetchRegistry($registryUrl) as $ext) {
-				if (isset($ext['entrypoint']) && !isset($extensions[$ext['entrypoint']])) {
-					$extensions[$ext['entrypoint']] = $ext;
+				$entrypoint = $ext['entrypoint'] ?? null;
+				if (is_string($entrypoint) && ExtensionManager_ExtensionValidator::isEntrypoint($entrypoint) &&
+					!isset($extensions[$entrypoint])) {
+					foreach (['name', 'author', 'description', 'version', 'url', 'directory', 'branch'] as $key) {
+						if (isset($ext[$key]) && !is_scalar($ext[$key])) {
+							unset($ext[$key]);
+						} elseif (isset($ext[$key])) {
+							$ext[$key] = (string)$ext[$key];
+						}
+					}
+					$extensions[$entrypoint] = $ext;
 				}
 			}
 		}
@@ -92,11 +101,12 @@ class ExtensionManager_RegistryFetcher {
 	 * @return array<int, string>
 	 */
 	private function getCustomRegistries(): array {
-		$ext = Minz_ExtensionManager::findExtension('ExtensionManager');
+		$ext = Minz_ExtensionManager::findExtension('Extension Manager');
 		if ($ext === null) {
 			return [];
 		}
 		$registries = $ext->getSystemConfigurationValue('custom_registries', []);
-		return is_array($registries) ? $registries : [];
+		return is_array($registries) ? array_filter($registries,
+			static fn ($url): bool => is_string($url) && ExtensionManager_HttpClient::isHttpsUrl($url)) : [];
 	}
 }
